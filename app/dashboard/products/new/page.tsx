@@ -1,8 +1,13 @@
-import { ProductForm } from "@/components/dashboard/product-form";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { ProductForm } from "@/components/dashboard/product-form";
+import { getMyStoreServer, getMyCategories } from "@/lib/seller-data";
 
-export default function NewProductPage() {
+export const dynamic = "force-dynamic";
+
+export default async function NewProductPage() {
+  const store = await getMyStoreServer();
+  const categories = store ? await getMyCategories(store.id) : [];
   return (
     <div className="space-y-6">
       <div>
@@ -21,7 +26,7 @@ export default function NewProductPage() {
         </p>
       </div>
 
-      <ProductForm />
+      <ProductForm categories={categories} />
     </div>
   );
 }

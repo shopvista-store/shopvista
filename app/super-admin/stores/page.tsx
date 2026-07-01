@@ -1,52 +1,13 @@
-"use client";
-
-import * as React from "react";
 import Link from "next/link";
 import { ArrowLeft, ExternalLink, Store } from "lucide-react";
-import { demoStores, demoProducts, demoOrders } from "@/lib/demo/data";
-import { getMyStore, type MyStore } from "@/lib/my-store";
 import { Badge } from "@/components/ui/badge";
+import { listAllStores } from "@/lib/admin-data";
 import { formatCurrency } from "@/lib/utils";
 
-/**
- * Super-admin overview: every store on the platform at a glance.
- * Demo mode lists demo stores + any trial store created on this device.
- * With Supabase connected, this becomes a `select * from stores` view.
- */
-export default function AdminStoresPage() {
-  const [mine, setMine] = React.useState<MyStore | null>(null);
-  React.useEffect(() => setMine(getMyStore()), []);
+export const dynamic = "force-dynamic";
 
-  const rows = [
-    ...demoStores.map((s) => ({
-      id: s.id,
-      name: s.name,
-      slug: s.slug,
-      emoji: s.emoji,
-      published: s.published,
-      products: demoProducts.filter((p) => p.storeId === s.id).length,
-      orders: demoOrders.filter((o) => o.storeId === s.id).length,
-      revenue: demoOrders
-        .filter((o) => o.storeId === s.id && o.status !== "cancelled")
-        .reduce((sum, o) => sum + o.total, 0),
-      href: `/${s.slug}`,
-    })),
-    ...(mine
-      ? [
-          {
-            id: mine.store.id,
-            name: mine.store.name,
-            slug: mine.store.slug,
-            emoji: mine.store.emoji,
-            published: mine.store.published,
-            products: mine.products.length,
-            orders: 0,
-            revenue: 0,
-            href: "/store-preview",
-          },
-        ]
-      : []),
-  ];
+export default async function AdminStoresPage() {
+  const rows = await listAllStores();
 
   return (
     <main className="min-h-screen bg-ink-50 px-4 py-8">
@@ -76,44 +37,44 @@ export default function AdminStoresPage() {
             <div className="col-span-1" />
           </div>
           <div className="divide-y divide-ink-100">
-            {rows.map((s) => (
-              <Link
-                key={s.id}
-                href={s.href}
-                className="grid grid-cols-12 items-center gap-3 px-5 py-3.5 transition hover:bg-ink-50"
-              >
-                <div className="col-span-9 flex items-center gap-3 sm:col-span-5">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-ink-100 text-xl">
-                    {s.emoji}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-ink-900">{s.name}</p>
-                    <p className="truncate font-mono text-xs text-ink-500">ohp.co/{s.slug}</p>
+            {rows.length === 0 ? (
+              <div className="px-5 py-10 text-center text-sm text-ink-500">No stores yet.</div>
+            ) : (
+              rows.map((r) => (
+                <Link
+                  key={r.store.id}
+                  href={`/${r.store.slug}`}
+                  className="grid grid-cols-12 items-center gap-3 px-5 py-3.5 transition hover:bg-ink-50"
+                >
+                  <div className="col-span-9 flex items-center gap-3 sm:col-span-5">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-ink-100 text-xl">
+                      {r.store.emoji}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-ink-900">{r.store.name}</p>
+                      <p className="truncate font-mono text-xs text-ink-500">ohp.co/{r.store.slug}</p>
+                    </div>
+                    <Badge variant={r.store.published ? "mint" : "default"}>
+                      {r.store.published ? "Live" : "Hidden"}
+                    </Badge>
                   </div>
-                  <Badge variant={s.published ? "mint" : "default"}>
-                    {s.published ? "Live" : "Hidden"}
-                  </Badge>
-                </div>
-                <div className="hidden text-right text-sm font-semibold tabular-nums text-ink-700 sm:col-span-2 sm:block">
-                  {s.products}
-                </div>
-                <div className="hidden text-right text-sm font-semibold tabular-nums text-ink-700 sm:col-span-2 sm:block">
-                  {s.orders}
-                </div>
-                <div className="col-span-2 text-right text-sm font-bold tabular-nums text-ink-900">
-                  {formatCurrency(s.revenue)}
-                </div>
-                <div className="col-span-1 flex justify-end">
-                  <ExternalLink className="h-4 w-4 text-ink-400" />
-                </div>
-              </Link>
-            ))}
+                  <div className="hidden text-right text-sm font-semibold tabular-nums text-ink-700 sm:col-span-2 sm:block">
+                    {r.productCount}
+                  </div>
+                  <div className="hidden text-right text-sm font-semibold tabular-nums text-ink-700 sm:col-span-2 sm:block">
+                    {r.orderCount}
+                  </div>
+                  <div className="col-span-2 text-right text-sm font-bold tabular-nums text-ink-900">
+                    {formatCurrency(r.revenue)}
+                  </div>
+                  <div className="col-span-1 flex justify-end">
+                    <ExternalLink className="h-4 w-4 text-ink-400" />
+                  </div>
+                </Link>
+              ))
+            )}
           </div>
         </div>
-
-        <p className="mt-4 text-center text-xs text-ink-400">
-          Demo data · connects to all real stores once Supabase is live
-        </p>
       </div>
     </main>
   );

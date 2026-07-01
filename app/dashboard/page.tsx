@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   TrendingUp,
   ShoppingBag,
@@ -10,8 +11,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
+import { EmptyState } from "@/components/ui/empty-state";
 import { RevenueChart } from "@/components/dashboard/revenue-chart";
-import { demoOrders, demoSalesSeries, demoStats } from "@/lib/demo/data";
+import { getMyStoreServer, getMyOrders } from "@/lib/seller-data";
 import { formatCurrency, formatRelativeTime } from "@/lib/utils";
 
 const statusStyles: Record<string, { label: string; variant: "brand" | "mint" | "butter" | "info" | "default" | "success" }> = {
@@ -23,19 +25,61 @@ const statusStyles: Record<string, { label: string; variant: "brand" | "mint" | 
   cancelled: { label: "Cancelled", variant: "default" },
 };
 
-export default function DashboardPage() {
-  const recent = demoOrders.slice(0, 4);
+export const dynamic = "force-dynamic";
+
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+function build14DaySeries(orders: { createdAt: string; total: number; status: string }[]) {
+  const days = Array.from({ length: 14 }).map((_, i) => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - (13 - i));
+    return { day: d.toISOString().slice(0, 10), ts: d.getTime(), revenue: 0, orders: 0 };
+  });
+  for (const o of orders) {
+    if (o.status === "cancelled") continue;
+    const od = new Date(o.createdAt);
+    od.setHours(0, 0, 0, 0);
+    const idx = days.findIndex((d) => d.ts === od.getTime());
+    if (idx >= 0) {
+      days[idx].revenue += o.total;
+      days[idx].orders += 1;
+    }
+  }
+  return days.map(({ day, revenue, orders }) => ({ day, revenue, orders }));
+}
+
+export default async function DashboardPage() {
+  const store = await getMyStoreServer();
+  if (!store) redirect("/onboarding");
+
+  const orders = await getMyOrders(store.id);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const todayRevenue = orders
+    .filter((o) => new Date(o.createdAt) >= today && o.status !== "cancelled")
+    .reduce((s, o) => s + o.total, 0);
+  const newOrders = orders.filter((o) => o.status === "pending").length;
+  const totalRevenue = orders
+    .filter((o) => o.status !== "cancelled")
+    .reduce((s, o) => s + o.total, 0);
+
+  const series = build14DaySeries(orders);
+  const recent = orders.slice(0, 4);
+  const seriesTotal = series.reduce((s, d) => s + d.revenue, 0);
 
   return (
     <div className="space-y-6">
-      {/* Greeting */}
       <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <p className="text-sm font-semibold text-ink-500">
-            {greeting()}, Mia
-          </p>
+          <p className="text-sm font-semibold text-ink-500">{greeting()}</p>
           <h1 className="font-display text-3xl font-black tracking-tight text-ink-900 sm:text-4xl">
-            Sugar Cloud · today
+            {store.name} · today
           </h1>
         </div>
         <Link href="/dashboard/orders">
@@ -45,29 +89,27 @@ export default function DashboardPage() {
         </Link>
       </div>
 
-      {/* Three numbers that matter */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <BigMetric
           label="Revenue today"
-          value={formatCurrency(demoStats.revenue / 14)}
-          delta="+12.4%"
+          value={formatCurrency(todayRevenue, store.currency)}
+          delta={`${formatCurrency(totalRevenue, store.currency)} all-time`}
           icon={<DollarSign className="h-4 w-4" />}
         />
         <BigMetric
           label="New orders"
-          value="9"
-          delta="+3 vs yesterday"
+          value={String(newOrders)}
+          delta={`${orders.length} total`}
           icon={<ShoppingBag className="h-4 w-4" />}
         />
         <BigMetric
-          label="Unread messages"
-          value="3"
-          delta="WhatsApp · Instagram"
+          label="Channel"
+          value={primaryChannel(store)}
+          delta={primaryChannelDetail(store)}
           icon={<MessageCircle className="h-4 w-4" />}
         />
       </div>
 
-      {/* Revenue chart */}
       <Card>
         <CardContent className="p-5 sm:p-6">
           <div className="mb-4 flex items-start justify-between">
@@ -76,18 +118,17 @@ export default function DashboardPage() {
                 Last 14 days
               </p>
               <p className="font-display text-2xl font-black text-ink-900">
-                {formatCurrency(demoStats.revenue)}
+                {formatCurrency(seriesTotal, store.currency)}
               </p>
             </div>
             <Badge variant="mint">
-              <TrendingUp className="h-3 w-3" /> +12.4%
+              <TrendingUp className="h-3 w-3" /> Live data
             </Badge>
           </div>
-          <RevenueChart data={demoSalesSeries} />
+          <RevenueChart data={series} />
         </CardContent>
       </Card>
 
-      {/* Recent orders + quick actions */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <div className="flex items-center justify-between border-b border-ink-100 px-5 py-3.5 sm:px-6">
@@ -98,23 +139,31 @@ export default function DashboardPage() {
               </Button>
             </Link>
           </div>
-          <div className="divide-y divide-ink-100">
-            {recent.map((o) => (
-              <Link
-                key={o.id}
-                href={`/dashboard/orders/${o.id}`}
-                className="group flex items-center gap-3 px-5 py-3 transition hover:bg-ink-50 sm:px-6"
-              >
-                <Avatar name={o.customerName} size="sm" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold text-ink-900">{o.customerName}</p>
-                  <p className="truncate text-xs text-ink-500">{o.orderNumber} · {formatRelativeTime(o.createdAt)}</p>
-                </div>
-                <span className="text-sm font-bold text-ink-900">{formatCurrency(o.total)}</span>
-                <Badge variant={statusStyles[o.status].variant}>{statusStyles[o.status].label}</Badge>
-              </Link>
-            ))}
-          </div>
+          {recent.length === 0 ? (
+            <EmptyState
+              icon={<ShoppingBag className="h-7 w-7" />}
+              title="No orders yet"
+              description="When customers check out, their orders will show up here."
+            />
+          ) : (
+            <div className="divide-y divide-ink-100">
+              {recent.map((o) => (
+                <Link
+                  key={o.id}
+                  href={`/dashboard/orders/${o.id}`}
+                  className="group flex items-center gap-3 px-5 py-3 transition hover:bg-ink-50 sm:px-6"
+                >
+                  <Avatar name={o.customerName} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-ink-900">{o.customerName}</p>
+                    <p className="truncate text-xs text-ink-500">{o.orderNumber} · {formatRelativeTime(o.createdAt)}</p>
+                  </div>
+                  <span className="text-sm font-bold text-ink-900">{formatCurrency(o.total, o.currency)}</span>
+                  <Badge variant={statusStyles[o.status].variant}>{statusStyles[o.status].label}</Badge>
+                </Link>
+              ))}
+            </div>
+          )}
         </Card>
 
         <Card>
@@ -123,9 +172,9 @@ export default function DashboardPage() {
           </div>
           <div className="space-y-1 p-3">
             <QuickAction href="/dashboard/products/new" emoji="📦" title="Add product" />
-            <QuickAction href="/dashboard/messages" emoji="💬" title="Reply to messages" />
-            <QuickAction href="/dashboard/channels" emoji="🔗" title="Connect a channel" />
+            <QuickAction href="/dashboard/settings" emoji="🔗" title="Edit channels" />
             <QuickAction href="/dashboard/storefront" emoji="🎨" title="Edit storefront" />
+            <QuickAction href={`/${store.slug}`} emoji="🛍️" title="View my store" />
           </div>
         </Card>
       </div>
@@ -133,11 +182,17 @@ export default function DashboardPage() {
   );
 }
 
-function greeting() {
-  const h = new Date().getHours();
-  if (h < 12) return "Good morning";
-  if (h < 18) return "Good afternoon";
-  return "Good evening";
+function primaryChannel(s: { whatsappNumber?: string; instagramHandle?: string; facebookHandle?: string }) {
+  if (s.whatsappNumber) return "WhatsApp";
+  if (s.instagramHandle) return "Instagram";
+  if (s.facebookHandle) return "Messenger";
+  return "—";
+}
+function primaryChannelDetail(s: { whatsappNumber?: string; instagramHandle?: string; facebookHandle?: string }) {
+  if (s.whatsappNumber) return s.whatsappNumber;
+  if (s.instagramHandle) return `@${s.instagramHandle}`;
+  if (s.facebookHandle) return `/${s.facebookHandle}`;
+  return "Set in Settings";
 }
 
 function BigMetric({

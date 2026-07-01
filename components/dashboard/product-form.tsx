@@ -12,7 +12,8 @@ import { Input, Label, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { demoCategories, type DemoProduct } from "@/lib/demo/data";
+import { type DemoProduct, type DemoCategory } from "@/lib/demo/data";
+import { saveProduct } from "@/app/dashboard/actions";
 import { cn, formatCurrency } from "@/lib/utils";
 
 const EMOJIS = ["🧁", "🍓", "🍪", "🍵", "🧋", "📦", "☕", "🍋", "🍰", "🥐", "🍩", "🍫", "🍰", "🥯"];
@@ -27,7 +28,13 @@ const GRADIENTS = [
   "from-emerald-200 to-emerald-400",
 ];
 
-export function ProductForm({ initial }: { initial?: DemoProduct }) {
+export function ProductForm({
+  initial,
+  categories = [],
+}: {
+  initial?: DemoProduct;
+  categories?: DemoCategory[];
+}) {
   const router = useRouter();
   const [name, setName] = React.useState(initial?.name ?? "");
   const [description, setDescription] = React.useState(initial?.description ?? "");
@@ -41,6 +48,52 @@ export function ProductForm({ initial }: { initial?: DemoProduct }) {
   const [trackStock, setTrackStock] = React.useState(initial?.stock !== null);
   const [saving, setSaving] = React.useState(false);
   const [generating, setGenerating] = React.useState(false);
+  const [enhancing, setEnhancing] = React.useState(false);
+  const [enhanced, setEnhanced] = React.useState(false);
+  // Up to 4 photo slots. Slot 0 is the cover.
+  const [photos, setPhotos] = React.useState<(string | null)[]>([null, null, null, null]);
+  const fileRefs = React.useRef<(HTMLInputElement | null)[]>([]);
+
+  function onPhotoChange(slot: number, file?: File | null) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please upload an image (JPG, PNG, WEBP)");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Image must be under 5MB");
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPhotos((p) => {
+      const next = [...p];
+      next[slot] = url;
+      return next;
+    });
+    toast.success(slot === 0 ? "Cover photo set" : "Photo added");
+  }
+
+  function removePhoto(slot: number) {
+    setPhotos((p) => {
+      const next = [...p];
+      next[slot] = null;
+      return next;
+    });
+  }
+
+  async function enhanceImage() {
+    setEnhancing(true);
+    try {
+      // Demo stub — in production wire to your image AI provider here.
+      await new Promise((r) => setTimeout(r, 1500));
+      setEnhanced(true);
+      toast.success("Image enhanced ✨", {
+        description: "Brightness, sharpness, and background cleaned up.",
+      });
+    } finally {
+      setEnhancing(false);
+    }
+  }
 
   async function generateDescription() {
     if (!name.trim()) {
@@ -63,10 +116,26 @@ export function ProductForm({ initial }: { initial?: DemoProduct }) {
     if (!name.trim()) return toast.error("Give your product a name");
     if (!price || parseFloat(price) <= 0) return toast.error("Set a price");
     setSaving(true);
-    await new Promise((r) => setTimeout(r, 600));
-    toast.success(initial ? "Product updated" : "Product created");
+    const res = await saveProduct({
+      id: initial?.id,
+      name: name.trim(),
+      description: description.trim(),
+      price: parseFloat(price) || 0,
+      compareAtPrice: compareAt ? parseFloat(compareAt) || null : null,
+      stock: trackStock ? parseInt(stock || "0", 10) || 0 : null,
+      emoji,
+      gradient,
+      categoryId: categoryId || null,
+      active,
+    });
     setSaving(false);
+    if ("error" in res && res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(initial ? "Product updated" : "Product created");
     router.push("/dashboard/products");
+    router.refresh();
   }
 
   return (
@@ -110,36 +179,116 @@ export function ProductForm({ initial }: { initial?: DemoProduct }) {
         </Card>
 
         <Card>
-          <CardHeader>
-            <CardTitle>Photos</CardTitle>
-            <p className="mt-1 text-sm text-ink-500">
-              First photo is the cover. Square images work best.
-            </p>
+          <CardHeader className="flex flex-row items-start justify-between gap-3">
+            <div>
+              <CardTitle>Photos</CardTitle>
+              <p className="mt-1 text-sm text-ink-500">
+                First photo is the cover. Square images work best.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={enhancing}
+              onClick={enhanceImage}
+              leftIcon={<Wand2 className="h-3.5 w-3.5 text-brand-500" />}
+            >
+              {enhancing ? "Enhancing…" : "Enhance with AI"}
+            </Button>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-              <div
-                className={cn(
-                  "relative aspect-square overflow-hidden rounded-2xl border-2 border-ink-100",
-                  `bg-gradient-to-br ${gradient}`
-                )}
-              >
-                <div className="grid h-full place-items-center text-5xl">{emoji}</div>
-                <div className="absolute right-1.5 top-1.5">
-                  <Badge variant="brand">Cover</Badge>
-                </div>
-              </div>
-              {Array.from({ length: 3 }).map((_, i) => (
-                <button
-                  key={i}
-                  className="grid aspect-square place-items-center rounded-2xl border-2 border-dashed border-ink-200 bg-ink-50 text-ink-400 transition hover:border-brand-300 hover:bg-brand-50/30 hover:text-brand-500"
-                >
-                  <div className="flex flex-col items-center gap-1">
-                    <ImagePlus className="h-5 w-5" />
-                    <span className="text-[10px] font-semibold">Upload</span>
+              {photos.map((url, i) => {
+                const isCover = i === 0;
+                const filled = !!url;
+                return (
+                  <div
+                    key={i}
+                    className={cn(
+                      "group relative aspect-square overflow-hidden rounded-2xl transition",
+                      filled
+                        ? "border border-ink-100"
+                        : "border-2 border-dashed border-ink-200 bg-ink-50",
+                      isCover && filled && enhanced && "ring-2 ring-brand-500 ring-offset-2"
+                    )}
+                  >
+                    {filled ? (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={url} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                      </>
+                    ) : isCover ? (
+                      // Empty cover slot: gradient + emoji fallback so the preview always has something.
+                      <div
+                        className={cn(
+                          "grid h-full w-full place-items-center bg-gradient-to-br text-5xl",
+                          gradient
+                        )}
+                      >
+                        {emoji}
+                      </div>
+                    ) : null}
+
+                    {/* Click-anywhere file picker */}
+                    <button
+                      type="button"
+                      onClick={() => fileRefs.current[i]?.click()}
+                      className={cn(
+                        "absolute inset-0 grid place-items-center transition",
+                        filled
+                          ? "bg-ink-950/0 text-white opacity-0 group-hover:bg-ink-950/40 group-hover:opacity-100"
+                          : "text-ink-400 hover:text-brand-600"
+                      )}
+                      aria-label={filled ? "Replace photo" : "Upload photo"}
+                    >
+                      {!filled && !isCover && (
+                        <div className="flex flex-col items-center gap-1">
+                          <ImagePlus className="h-5 w-5" />
+                          <span className="text-[10px] font-semibold">Upload</span>
+                        </div>
+                      )}
+                      {filled && (
+                        <span className="rounded-full bg-white/95 px-2.5 py-1 text-[10px] font-bold text-ink-900">
+                          Replace
+                        </span>
+                      )}
+                    </button>
+
+                    {/* Hidden native input */}
+                    <input
+                      ref={(el) => {
+                        fileRefs.current[i] = el;
+                      }}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => onPhotoChange(i, e.target.files?.[0])}
+                    />
+
+                    {/* Badges */}
+                    <div className="pointer-events-none absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
+                      {isCover && <Badge variant="brand">Cover</Badge>}
+                      {isCover && enhanced && (
+                        <Badge variant="butter">
+                          <Wand2 className="h-2.5 w-2.5" /> AI
+                        </Badge>
+                      )}
+                    </div>
+
+                    {/* Remove (only on non-cover filled slots) */}
+                    {filled && !isCover && (
+                      <button
+                        type="button"
+                        onClick={() => removePhoto(i)}
+                        className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full bg-white/95 text-ink-700 opacity-0 shadow-soft transition group-hover:opacity-100"
+                        aria-label="Remove photo"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
-                </button>
-              ))}
+                );
+              })}
             </div>
 
             <div className="mt-5">
@@ -255,7 +404,7 @@ export function ProductForm({ initial }: { initial?: DemoProduct }) {
           <CardContent>
             <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
               <option value="">Uncategorized</option>
-              {demoCategories.map((c) => (
+              {categories.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </Select>

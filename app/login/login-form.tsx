@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { Phone, ArrowRight, RotateCw } from "lucide-react";
+import { ArrowRight, RotateCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,7 +23,36 @@ export function LoginForm() {
   const [phone, setPhone] = React.useState("");
   const [otp, setOtp] = React.useState("");
   const [loading, setLoading] = React.useState(false);
+  const [googleLoading, setGoogleLoading] = React.useState(false);
   const [resendIn, setResendIn] = React.useState(0);
+
+  async function signInWithGoogle() {
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
+      toast.error("Google sign-in needs Supabase configured", {
+        description: "Add NEXT_PUBLIC_SUPABASE_URL to your .env.local",
+      });
+      return;
+    }
+    setGoogleLoading(true);
+    try {
+      const supabase = createClient();
+      const origin =
+        typeof window !== "undefined"
+          ? window.location.origin
+          : process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}`,
+          queryParams: { access_type: "offline", prompt: "consent" },
+        },
+      });
+      if (error) throw error;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't start Google sign-in");
+      setGoogleLoading(false);
+    }
+  }
 
   React.useEffect(() => {
     if (resendIn <= 0) return;
@@ -133,13 +162,20 @@ export function LoginForm() {
               <span>or</span>
               <div className="h-px flex-1 bg-ink-100" />
             </div>
-            <div className="mt-5 grid grid-cols-2 gap-2">
-              <Button variant="outline" size="md" leftIcon={<GoogleIcon />}>
-                Google
+            <div className="mt-5">
+              <Button
+                variant="outline"
+                size="md"
+                className="w-full"
+                leftIcon={<GoogleIcon />}
+                loading={googleLoading}
+                onClick={signInWithGoogle}
+              >
+                Continue with Google
               </Button>
-              <Button variant="outline" size="md" leftIcon={<Phone className="h-4 w-4" />}>
-                Email
-              </Button>
+              <p className="mt-2 text-center text-[11px] text-ink-500">
+                Verifies your email automatically.
+              </p>
             </div>
           </motion.div>
         ) : (

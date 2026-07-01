@@ -7,14 +7,29 @@ import { Input } from "@/components/ui/input";
 import { useCart } from "@/lib/cart-store";
 import { cn, formatCurrency } from "@/lib/utils";
 import type { DemoStore, DemoCategory, DemoProduct } from "@/lib/demo/data";
+import type { StorefrontLayout } from "@/lib/storefront-theme";
 
 interface Props {
   store: DemoStore;
   categories: DemoCategory[];
   products: DemoProduct[];
+  layout?: StorefrontLayout;
+  productsPerRow?: 2 | 3 | 4;
+  showSearch?: boolean;
+  showStock?: boolean;
+  showSaleBadges?: boolean;
 }
 
-export function StorefrontGrid({ store, categories, products }: Props) {
+export function StorefrontGrid({
+  store,
+  categories,
+  products,
+  layout = "grid",
+  productsPerRow = 3,
+  showSearch = true,
+  showStock = true,
+  showSaleBadges = true,
+}: Props) {
   const [cat, setCat] = React.useState<string>("all");
   const [query, setQuery] = React.useState("");
   const add = useCart((s) => s.add);
@@ -25,15 +40,23 @@ export function StorefrontGrid({ store, categories, products }: Props) {
     return matchesCat && matchesQ;
   });
 
+  const gridCols =
+    productsPerRow === 2
+      ? "grid-cols-2 md:grid-cols-2"
+      : productsPerRow === 4
+        ? "grid-cols-2 md:grid-cols-3 lg:grid-cols-4"
+        : "grid-cols-2 md:grid-cols-2 lg:grid-cols-3";
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" id="products">
       <div className="flex flex-col gap-3">
-        <Input
-          leftAdornment={<Search className="h-4 w-4" />}
-          placeholder="Search this store..."
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        {showSearch && (
+          <Input
+            leftAdornment={<Search className="h-4 w-4" />}
+            placeholder="Search this store..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        )}
         <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
           <CategoryChip active={cat === "all"} onClick={() => setCat("all")}>
             All
@@ -46,7 +69,54 @@ export function StorefrontGrid({ store, categories, products }: Props) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
+      {layout === "list" ? (
+        <div className="space-y-2">
+          {filtered.map((p) => (
+            <Link
+              key={p.id}
+              href={`/${store.slug}/p/${p.id}`}
+              className="group flex items-center gap-3 rounded-2xl bg-white p-3 shadow-soft ring-1 ring-ink-100 transition hover:ring-ink-200"
+            >
+              <div className={`grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${p.gradient} text-3xl`}>
+                {p.emoji}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-1 text-sm font-bold text-ink-900">{p.name}</p>
+                {p.description && (
+                  <p className="line-clamp-1 text-xs text-ink-500">{p.description}</p>
+                )}
+                <p className="mt-0.5 text-sm font-extrabold text-ink-900">
+                  {formatCurrency(p.price, store.currency)}
+                </p>
+              </div>
+              <button
+                onClick={(e) => {
+                  e.preventDefault();
+                  add({
+                    id: p.id,
+                    storeSlug: store.slug,
+                    name: p.name,
+                    price: p.price,
+                    emoji: p.emoji,
+                    gradient: p.gradient,
+                  });
+                }}
+                aria-label={`Add ${p.name}`}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ink-900 text-white"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </Link>
+          ))}
+          {filtered.length === 0 && (
+            <div className="rounded-3xl border-2 border-dashed border-ink-200 bg-ink-50/60 py-14 text-center text-sm text-ink-500">
+              {products.length === 0 ? "No products yet." : "No matches."}
+            </div>
+          )}
+        </div>
+      ) : (
+      <>
+      <div className={`grid gap-4 sm:gap-5 ${gridCols}`}>
         {filtered.map((p) => (
           <div key={p.id}>
             <Link
@@ -60,13 +130,13 @@ export function StorefrontGrid({ store, categories, products }: Props) {
                 {/* Subtle radial highlight */}
                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.4),transparent_50%)]" />
 
-                {p.compareAtPrice && (
+                {showSaleBadges && p.compareAtPrice && (
                   <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-brand-700 shadow-soft backdrop-blur">
                     Save {Math.round(((p.compareAtPrice - p.price) / p.compareAtPrice) * 100)}%
                   </span>
                 )}
 
-                {p.stock !== null && p.stock <= 5 && p.stock > 0 && (
+                {showStock && p.stock !== null && p.stock <= 5 && p.stock > 0 && (
                   <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-butter-500 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-white shadow-soft">
                     🔥 {p.stock} left
                   </span>
@@ -97,7 +167,7 @@ export function StorefrontGrid({ store, categories, products }: Props) {
                     <span className="text-base font-extrabold text-ink-900">
                       {formatCurrency(p.price, store.currency)}
                     </span>
-                    {p.compareAtPrice && (
+                    {showSaleBadges && p.compareAtPrice && (
                       <span className="text-xs text-ink-400 line-through">
                         {formatCurrency(p.compareAtPrice, store.currency)}
                       </span>
@@ -128,9 +198,12 @@ export function StorefrontGrid({ store, categories, products }: Props) {
           )}
         </div>
       )}
+      </>
+      )}
     </div>
   );
 }
+
 
 function CategoryChip({
   active,

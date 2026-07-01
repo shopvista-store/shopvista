@@ -10,26 +10,40 @@ interface Point {
 }
 
 export function RevenueChart({ data }: { data: Point[] }) {
-  const max = Math.max(...data.map((d) => d.revenue)) * 1.15;
-  const min = 0;
   const w = 600;
   const h = 200;
   const pad = { l: 8, r: 8, t: 12, b: 24 };
   const innerW = w - pad.l - pad.r;
   const innerH = h - pad.t - pad.b;
 
+  // Guard against empty arrays and flat-zero series, both of which
+  // make the y formula divide by zero and emit NaN to <circle cy>.
+  const rawMax = data.length > 0 ? Math.max(...data.map((d) => d.revenue)) : 0;
+  const max = rawMax > 0 ? rawMax * 1.15 : 1;
+  const min = 0;
+  const denomX = data.length > 1 ? data.length - 1 : 1;
+
   const points = data.map((d, i) => {
-    const x = pad.l + (i / (data.length - 1)) * innerW;
+    const x = pad.l + (i / denomX) * innerW;
     const y = pad.t + innerH - ((d.revenue - min) / (max - min)) * innerH;
     return { x, y, ...d };
   });
 
   const path = points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
-  const area = `${path} L ${points[points.length - 1].x} ${pad.t + innerH} L ${points[0].x} ${
-    pad.t + innerH
-  } Z`;
+  const area =
+    points.length > 0
+      ? `${path} L ${points[points.length - 1].x} ${pad.t + innerH} L ${points[0].x} ${pad.t + innerH} Z`
+      : "";
 
   const [hover, setHover] = React.useState<number | null>(null);
+
+  if (points.length === 0) {
+    return (
+      <div className="grid h-[200px] place-items-center text-xs text-ink-400">
+        No data yet.
+      </div>
+    );
+  }
 
   return (
     <div className="relative">

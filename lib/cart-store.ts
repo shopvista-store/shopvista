@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -65,3 +66,20 @@ export const useCart = create<CartState>()(
     { name: "ohp-cart" }
   )
 );
+
+/**
+ * SSR-safe hydration flag for any component that reads persisted cart state.
+ * On the first render (server + initial client) returns false → render an empty
+ * fallback. After the client hydrates and zustand-persist rehydrates from
+ * localStorage, returns true and the real cart shows. Prevents hydration mismatch.
+ */
+export function useCartHydrated(): boolean {
+  const [hydrated, setHydrated] = React.useState(false);
+  React.useEffect(() => {
+    // zustand-persist exposes a hasHydrated() helper.
+    setHydrated(useCart.persist.hasHydrated());
+    const unsub = useCart.persist.onFinishHydration(() => setHydrated(true));
+    return unsub;
+  }, []);
+  return hydrated;
+}

@@ -7,18 +7,38 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
-import { useCart } from "@/lib/cart-store";
+import { useCart, useCartHydrated } from "@/lib/cart-store";
 import { formatCurrency } from "@/lib/utils";
 import type { DemoStore } from "@/lib/demo/data";
 
 export function CartView({ store }: { store: DemoStore }) {
-  const items = useCart((s) => s.itemsByStore(store.slug));
-  const subtotal = useCart((s) => s.totalByStore(store.slug));
+  const hydrated = useCartHydrated();
+  // Subscribe to the raw array (stable reference) — derive per-store list in render.
+  // Avoids React 19's "getSnapshot should be cached" loop from fresh filter() arrays.
+  const allItems = useCart((s) => s.items);
   const setQty = useCart((s) => s.setQty);
   const remove = useCart((s) => s.remove);
+  const items = React.useMemo(
+    () => allItems.filter((i) => i.storeSlug === store.slug),
+    [allItems, store.slug]
+  );
+  const subtotal = React.useMemo(
+    () => items.reduce((s, i) => s + i.price * i.quantity, 0),
+    [items]
+  );
   const [promo, setPromo] = React.useState("");
   const shipping = subtotal > 25 ? 0 : 4;
   const total = subtotal + shipping;
+
+  // Render a stable shell on SSR + first client paint. Real cart shows once
+  // zustand-persist rehydrates localStorage. Prevents hydration mismatch.
+  if (!hydrated) {
+    return (
+      <div className="container-page mt-10">
+        <div className="h-64 animate-pulse rounded-3xl bg-ink-50" />
+      </div>
+    );
+  }
 
   if (items.length === 0) {
     return (

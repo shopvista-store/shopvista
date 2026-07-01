@@ -1,32 +1,19 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import {
-  demoStores,
-  demoProducts,
-  demoCategories,
-  type DemoStore,
-  type DemoProduct,
-  type DemoCategory,
-} from "@/lib/demo/data";
+import type { DemoStore, DemoProduct, DemoCategory } from "@/lib/demo/data";
 
 /**
- * Single data-access layer for the storefront + orders.
- * Uses Supabase when configured; otherwise serves the demo data so the app
- * still runs locally with zero setup. Components consume the same shapes
- * (DemoStore / DemoProduct / DemoCategory) either way.
+ * Server-side reads for the storefront.
+ * Anon RLS lets anyone read published stores + active products.
  */
 
 const FALLBACK_GRADIENT = "from-brand-300 to-brand-600";
 
 export async function getStoreBySlug(slug: string): Promise<DemoStore | null> {
-  if (!isSupabaseConfigured()) {
-    return demoStores.find((s) => s.slug === slug) ?? null;
-  }
-  // Cast to loose typing: our minimal Database type doesn't model every column.
-  const supabase = (await createClient()) as unknown as {
-    from: (t: string) => any;
-  };
+  if (!isSupabaseConfigured()) return null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const supabase = (await createClient()) as unknown as { from: (t: string) => any };
   const { data, error } = await supabase
     .from("stores")
     .select("*")
@@ -38,13 +25,9 @@ export async function getStoreBySlug(slug: string): Promise<DemoStore | null> {
 }
 
 export async function getStoreProducts(storeId: string): Promise<DemoProduct[]> {
-  if (!isSupabaseConfigured()) {
-    return demoProducts.filter((p) => p.storeId === storeId && p.active);
-  }
-  // Cast to loose typing: our minimal Database type doesn't model every column.
-  const supabase = (await createClient()) as unknown as {
-    from: (t: string) => any;
-  };
+  if (!isSupabaseConfigured()) return [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const supabase = (await createClient()) as unknown as { from: (t: string) => any };
   const { data, error } = await supabase
     .from("products")
     .select("*")
@@ -56,13 +39,9 @@ export async function getStoreProducts(storeId: string): Promise<DemoProduct[]> 
 }
 
 export async function getStoreCategories(storeId: string): Promise<DemoCategory[]> {
-  if (!isSupabaseConfigured()) {
-    return demoCategories.filter((c) => c.storeId === storeId);
-  }
-  // Cast to loose typing: our minimal Database type doesn't model every column.
-  const supabase = (await createClient()) as unknown as {
-    from: (t: string) => any;
-  };
+  if (!isSupabaseConfigured()) return [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const supabase = (await createClient()) as unknown as { from: (t: string) => any };
   const { data, error } = await supabase
     .from("categories")
     .select("*")
@@ -89,20 +68,15 @@ export interface NewOrderInput {
 }
 
 export async function createOrder(input: NewOrderInput): Promise<{ id: string; orderNumber: string } | null> {
-  if (!isSupabaseConfigured()) {
-    // Demo mode — pretend success with a random order number.
-    return { id: `demo_${Date.now()}`, orderNumber: `#${1043 + Math.floor(Math.random() * 900)}` };
-  }
-  // Cast to loose typing: our minimal Database type doesn't model every column.
-  const supabase = (await createClient()) as unknown as {
-    from: (t: string) => any;
-  };
+  if (!isSupabaseConfigured()) return null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const supabase = (await createClient()) as unknown as { from: (t: string) => any };
   const { data: order, error } = await supabase
     .from("orders")
     .insert({
       store_id: input.storeId,
       customer_name: input.customerName,
-      customer_phone: input.customerPhone,
+      customer_phone: input.customerPhone || "—",
       customer_email: input.customerEmail ?? null,
       shipping_address: input.shippingAddress ?? null,
       subtotal: input.subtotal,
@@ -130,10 +104,10 @@ export async function createOrder(input: NewOrderInput): Promise<{ id: string; o
   return { id: order.id, orderNumber: order.order_number };
 }
 
-/* ---------- row → app shape mappers ---------- */
+// ---------- row → app shape mappers ----------
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mapStore(r: any): DemoStore {
+export function mapStore(r: any): DemoStore {
   return {
     id: r.id,
     slug: r.slug,
@@ -143,16 +117,23 @@ function mapStore(r: any): DemoStore {
     themeColor: r.theme_color ?? "#12b76a",
     coverGradient: r.cover_gradient ?? FALLBACK_GRADIENT,
     coverImage: r.cover_url ?? undefined,
+    logoUrl: r.logo_url ?? undefined,
     currency: r.currency ?? "USD",
     whatsappNumber: r.whatsapp_number ?? "",
     telegramHandle: r.telegram_handle ?? undefined,
     instagramHandle: r.instagram_handle ?? undefined,
+    facebookHandle: r.facebook_handle ?? undefined,
+    tiktokHandle: r.tiktok_handle ?? undefined,
     published: r.published,
+    about: r.about ?? undefined,
+    hours: r.hours ?? undefined,
+    address: r.address ?? undefined,
+    theme: r.theme ?? undefined,
   };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mapProduct(r: any): DemoProduct {
+export function mapProduct(r: any): DemoProduct {
   return {
     id: r.id,
     storeId: r.store_id,

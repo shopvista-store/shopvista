@@ -13,6 +13,19 @@ interface Props {
  * Priority: video > image > theme gradient.
  */
 export function StoreCover({ store, className }: Props) {
+  // Cover video can be either store.coverVideo (legacy) or theme.coverVideoUrl.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const themeVideo = (store.theme as any)?.coverVideoUrl as string | undefined;
+  if (themeVideo) {
+    return (
+      <div className={`relative h-56 overflow-hidden sm:h-72 ${className ?? ""}`}>
+        <video autoPlay muted loop playsInline poster={store.coverImage} className="absolute inset-0 h-full w-full object-cover">
+          <source src={themeVideo} />
+        </video>
+        <CoverOverlay />
+      </div>
+    );
+  }
   if (store.coverVideo) {
     return (
       <div className={`relative h-56 overflow-hidden sm:h-72 ${className ?? ""}`}>

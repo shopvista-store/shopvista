@@ -3,132 +3,244 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Check, MessageCircle, Send, CreditCard, Banknote, MapPin, Truck } from "lucide-react";
+import { motion } from "framer-motion";
+import { ArrowLeft, Check, MessageCircle, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
-import { useCart } from "@/lib/cart-store";
+import { useCart, useCartHydrated } from "@/lib/cart-store";
 import { formatCurrency, cn } from "@/lib/utils";
 import type { DemoStore } from "@/lib/demo/data";
 import { placeOrder } from "@/app/[storeSlug]/checkout/actions";
+import {
+  formatOrderMessage,
+  whatsappOrderUrl,
+  messengerOrderUrl,
+  instagramProfileUrl,
+} from "@/lib/channel-handoff";
 
-type Step = "contact" | "shipping" | "payment" | "review";
+type ChannelKey = "whatsapp" | "messenger" | "instagram";
 
-const steps: { key: Step; label: string }[] = [
-  { key: "contact", label: "Contact" },
-  { key: "shipping", label: "Shipping" },
-  { key: "payment", label: "Payment" },
-  { key: "review", label: "Review" },
-];
+interface ChannelOption {
+  key: ChannelKey;
+  label: string;
+  hint: string;
+  emoji: string;
+  className: string;
+  url: string | null;
+  /** Instagram doesn't accept pre-filled text — we copy to clipboard instead. */
+  copyMessageOnSend: boolean;
+}
 
 export function CheckoutFlow({ store }: { store: DemoStore }) {
   const router = useRouter();
-  const items = useCart((s) => s.itemsByStore(store.slug));
-  const subtotal = useCart((s) => s.totalByStore(store.slug));
+  const hydrated = useCartHydrated();
+  const allItems = useCart((s) => s.items);
   const clear = useCart((s) => s.clear);
+  const items = React.useMemo(
+    () => allItems.filter((i) => i.storeSlug === store.slug),
+    [allItems, store.slug]
+  );
+  const subtotal = React.useMemo(
+    () => items.reduce((s, i) => s + i.price * i.quantity, 0),
+    [items]
+  );
   const shipping = subtotal > 25 ? 0 : 4;
   const total = subtotal + shipping;
 
-  const [step, setStep] = React.useState<Step>("contact");
   const [name, setName] = React.useState("");
   const [phone, setPhone] = React.useState("");
-  const [email, setEmail] = React.useState("");
   const [address, setAddress] = React.useState("");
   const [city, setCity] = React.useState("");
   const [zip, setZip] = React.useState("");
   const [notes, setNotes] = React.useState("");
-  const [payment, setPayment] = React.useState<"card" | "cod" | "transfer">("card");
-  const [submitting, setSubmitting] = React.useState(false);
-  const [done, setDone] = React.useState<string | null>(null);
+  const [submitting, setSubmitting] = React.useState<ChannelKey | null>(null);
+  const [done, setDone] = React.useState<{
+    orderNumber: string;
+    channel: ChannelKey;
+    total: number;
+    url: string | null;
+  } | null>(null);
 
-  const stepIdx = steps.findIndex((s) => s.key === step);
-
-  function next() {
-    if (step === "contact" && (!name || !phone)) {
-      toast.error("Name and phone are required");
-      return;
-    }
-    if (step === "shipping" && (!address || !city)) {
-      toast.error("Add a shipping address");
-      return;
-    }
-    setStep(steps[Math.min(stepIdx + 1, steps.length - 1)].key);
-  }
-
-  function back() {
-    setStep(steps[Math.max(stepIdx - 1, 0)].key);
-  }
-
-  async function submit() {
-    setSubmitting(true);
-    try {
-      // 1. Persist the order (Supabase when configured, demo otherwise).
-      const order = await placeOrder({
-        storeId: store.id,
-        customerName: name,
-        customerPhone: phone,
-        customerEmail: email || undefined,
-        shippingAddress: { address, city, zip, notes },
-        items: items.map((it) => ({
-          productId: it.id,
-          name: it.name,
-          price: it.price,
-          quantity: it.quantity,
-        })),
-        subtotal,
-        shippingFee: shipping,
-        total,
-        currency: store.currency,
-        paymentMethod: payment,
-        notes,
+  function buildChannels(message: string): ChannelOption[] {
+    const list: ChannelOption[] = [];
+    const wa = whatsappOrderUrl(store, message);
+    if (wa) {
+      list.push({
+        key: "whatsapp",
+        label: "WhatsApp",
+        hint: "Opens with your order pre-typed",
+        emoji: "💬",
+        className: "bg-[#25D366] hover:brightness-110 text-white",
+        url: wa,
+        copyMessageOnSend: false,
       });
-
-      // 2. Card payment → try Stripe Checkout (redirects offsite if configured).
-      if (payment === "card") {
-        try {
-          const res = await fetch("/api/checkout", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              storeSlug: store.slug,
-              currency: store.currency,
-              items: items.map((it) => ({ name: it.name, price: it.price, quantity: it.quantity })),
-            }),
-          });
-          if (res.ok) {
-            const { url } = await res.json();
-            if (url) {
-              clear(store.slug);
-              window.location.href = url;
-              return;
-            }
-          }
-        } catch {
-          // Stripe not configured / failed — fall through to confirmation.
-        }
-      }
-
-      // 3. Otherwise show confirmation + WhatsApp hand-off.
-      const orderNumber = order?.orderNumber ?? `#${1043 + Math.floor(Math.random() * 100)}`;
-      setDone(orderNumber);
-      clear(store.slug);
-    } catch {
-      toast.error("Couldn't place the order. Please try again.");
-    } finally {
-      setSubmitting(false);
     }
+    const fb = messengerOrderUrl(store, message);
+    if (fb) {
+      list.push({
+        key: "messenger",
+        label: "Messenger",
+        hint: "Opens with your order pre-typed",
+        emoji: "📨",
+        className: "bg-[#0084ff] hover:brightness-110 text-white",
+        url: fb,
+        copyMessageOnSend: false,
+      });
+    }
+    const ig = instagramProfileUrl(store);
+    if (ig) {
+      list.push({
+        key: "instagram",
+        label: "Instagram DM",
+        hint: "We'll copy the message — paste it in DMs",
+        emoji: "📷",
+        className:
+          "bg-gradient-to-br from-purple-500 via-pink-500 to-orange-400 hover:brightness-110 text-white",
+        url: ig,
+        copyMessageOnSend: true,
+      });
+    }
+    return list;
+  }
+
+  function previewMessage(): string {
+    return formatOrderMessage(store, {
+      orderNumber: "#----",
+      customerName: name || "—",
+      customerPhone: phone,
+      items: items.map((it) => ({ name: it.name, quantity: it.quantity, price: it.price })),
+      subtotal,
+      shippingFee: shipping,
+      total,
+      currency: store.currency,
+      shippingAddress: { address, city, zip, notes },
+    });
+  }
+
+  const availableChannels = buildChannels(previewMessage());
+
+  function validate(): boolean {
+    if (!name.trim()) {
+      toast.error("Please enter your name");
+      return false;
+    }
+    if (!address.trim() || !city.trim()) {
+      toast.error("Please enter your delivery location");
+      return false;
+    }
+    return true;
+  }
+
+  async function send(channelKey: ChannelKey) {
+    if (!validate()) return;
+    setSubmitting(channelKey);
+
+    const trimmedName = name.trim();
+    const trimmedPhone = phone.trim();
+    const trimmedNotes = notes.trim();
+    const trimmedAddress = address.trim();
+    const trimmedCity = city.trim();
+    const trimmedZip = zip.trim();
+
+    const saved = await placeOrder({
+      storeId: store.id,
+      customerName: trimmedName,
+      customerPhone: trimmedPhone,
+      shippingAddress: {
+        address: trimmedAddress,
+        city: trimmedCity,
+        zip: trimmedZip,
+        notes: trimmedNotes || undefined,
+      },
+      items: items.map((it) => ({
+        productId: it.id,
+        name: it.name,
+        price: it.price,
+        quantity: it.quantity,
+      })),
+      subtotal,
+      shippingFee: shipping,
+      total,
+      currency: store.currency,
+      paymentMethod: `chat:${channelKey}`,
+      notes: trimmedNotes || undefined,
+    });
+
+    const orderNumber = saved?.orderNumber ?? `#${1000 + Math.floor(Math.random() * 9000)}`;
+
+    const message = formatOrderMessage(store, {
+      orderNumber,
+      customerName: trimmedName,
+      customerPhone: trimmedPhone,
+      items: items.map((it) => ({ name: it.name, quantity: it.quantity, price: it.price })),
+      subtotal,
+      shippingFee: shipping,
+      total,
+      currency: store.currency,
+      shippingAddress: {
+        address: trimmedAddress,
+        city: trimmedCity,
+        zip: trimmedZip,
+        notes: trimmedNotes,
+      },
+    });
+
+    const channels = buildChannels(message);
+    const channel = channels.find((c) => c.key === channelKey);
+
+    if (channel?.copyMessageOnSend) {
+      try {
+        await navigator.clipboard.writeText(message);
+        toast.success("Order copied — paste it into the seller's DM");
+      } catch {
+        toast.message(
+          "Couldn't copy automatically — long-press the message on the success screen."
+        );
+      }
+    }
+
+    clear(store.slug);
+
+    if (channel?.url) {
+      window.open(channel.url, "_blank", "noopener,noreferrer");
+    }
+
+    setDone({
+      orderNumber,
+      channel: channelKey,
+      total,
+      url: channel?.url ?? null,
+    });
+    setSubmitting(null);
   }
 
   React.useEffect(() => {
-    if (items.length === 0 && !done) {
+    if (hydrated && items.length === 0 && !done) {
       router.push(`/${store.slug}`);
     }
-  }, [items.length, done, router, store.slug]);
+  }, [hydrated, items.length, done, router, store.slug]);
 
   if (done) {
-    return <OrderSuccess store={store} orderNumber={done} total={total} customerName={name} customerPhone={phone} />;
+    return (
+      <OrderSuccess
+        store={store}
+        orderNumber={done.orderNumber}
+        channelKey={done.channel}
+        url={done.url}
+        total={done.total}
+        customerPhone={phone}
+      />
+    );
+  }
+
+  if (!hydrated) {
+    return (
+      <div className="container-page mt-10">
+        <div className="h-72 animate-pulse rounded-3xl bg-ink-50" />
+      </div>
+    );
   }
 
   if (items.length === 0) return null;
@@ -144,183 +256,122 @@ export function CheckoutFlow({ store }: { store: DemoStore }) {
       </Link>
 
       <h1 className="mt-2 font-display text-3xl font-black tracking-tight text-ink-900 sm:text-4xl">
-        Checkout
+        Your details
       </h1>
-
-      {/* Step indicator */}
-      <div className="mt-5 flex items-center gap-2">
-        {steps.map((s, i) => {
-          const done = i < stepIdx;
-          const current = i === stepIdx;
-          return (
-            <React.Fragment key={s.key}>
-              <div className="flex items-center gap-2">
-                <span
-                  className={cn(
-                    "grid h-7 w-7 place-items-center rounded-full text-xs font-bold transition",
-                    done || current
-                      ? "bg-gradient-to-br from-brand-400 to-brand-600 text-white"
-                      : "bg-ink-100 text-ink-500"
-                  )}
-                >
-                  {done ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : i + 1}
-                </span>
-                <span
-                  className={cn(
-                    "hidden text-xs font-bold sm:inline",
-                    current ? "text-ink-900" : "text-ink-500"
-                  )}
-                >
-                  {s.label}
-                </span>
-              </div>
-              {i < steps.length - 1 && (
-                <div className={cn("h-0.5 flex-1 rounded-full", i < stepIdx ? "bg-brand-500" : "bg-ink-200")} />
-              )}
-            </React.Fragment>
-          );
-        })}
-      </div>
+      <p className="mt-1 text-sm text-ink-500">
+        Fill in your info, then pick where to send the order. {store.name} replies on the same channel.
+      </p>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <Card>
-            <CardContent className="p-6">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={step}
-                  initial={{ opacity: 0, x: 12 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -12 }}
-                  transition={{ duration: 0.2 }}
-                >
-                  {step === "contact" && (
-                    <div className="space-y-4">
-                      <h2 className="text-lg font-bold text-ink-900">Who should we send updates to?</h2>
-                      <div>
-                        <Label>Full name</Label>
-                        <Input placeholder="Mia Tran" value={name} onChange={(e) => setName(e.target.value)} />
-                      </div>
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div>
-                          <Label>Phone</Label>
-                          <Input
-                            type="tel"
-                            placeholder="+1 555 123 4567"
-                            value={phone}
-                            onChange={(e) => setPhone(e.target.value)}
-                          />
-                        </div>
-                        <div>
-                          <Label>Email (optional)</Label>
-                          <Input
-                            type="email"
-                            placeholder="you@example.com"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
+            <CardContent className="p-6 space-y-5">
+              <div>
+                <Label>Full name</Label>
+                <Input
+                  placeholder="Your name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>Phone (optional)</Label>
+                <Input
+                  type="tel"
+                  placeholder="+1 555 123 4567"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+                <p className="mt-1 text-xs text-ink-500">
+                  Helps the seller reach you if the chat fails.
+                </p>
+              </div>
+              <div className="border-t border-ink-100 pt-5">
+                <p className="text-xs font-bold uppercase tracking-wider text-ink-500">
+                  Delivery location
+                </p>
+              </div>
+              <div>
+                <Label>Street address</Label>
+                <Input
+                  leftAdornment={<MapPin className="h-4 w-4" />}
+                  placeholder="1234 Sunset Blvd"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <Label>City</Label>
+                  <Input
+                    placeholder="Los Angeles"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label>ZIP / Postal code (optional)</Label>
+                  <Input
+                    placeholder="90026"
+                    value={zip}
+                    onChange={(e) => setZip(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div>
+                <Label>Notes for the seller (optional)</Label>
+                <Textarea
+                  rows={2}
+                  placeholder="Gate code, building entrance, etc."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </div>
 
-                  {step === "shipping" && (
-                    <div className="space-y-4">
-                      <h2 className="text-lg font-bold text-ink-900">Where should we ship it?</h2>
-                      <div>
-                        <Label>Address</Label>
-                        <Input
-                          leftAdornment={<MapPin className="h-4 w-4" />}
-                          placeholder="1234 Sunset Blvd"
-                          value={address}
-                          onChange={(e) => setAddress(e.target.value)}
-                        />
-                      </div>
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div>
-                          <Label>City</Label>
-                          <Input placeholder="Los Angeles" value={city} onChange={(e) => setCity(e.target.value)} />
-                        </div>
-                        <div>
-                          <Label>ZIP / Postal code</Label>
-                          <Input placeholder="90026" value={zip} onChange={(e) => setZip(e.target.value)} />
-                        </div>
-                      </div>
-                      <div>
-                        <Label>Notes (optional)</Label>
-                        <Textarea
-                          rows={2}
-                          placeholder="Leave at front door, gate code, etc."
-                          value={notes}
-                          onChange={(e) => setNotes(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  )}
+              <div className="border-t border-ink-100 pt-5 space-y-3">
+                <p className="text-xs font-bold uppercase tracking-wider text-ink-500">
+                  Send order via
+                </p>
 
-                  {step === "payment" && (
-                    <div className="space-y-4">
-                      <h2 className="text-lg font-bold text-ink-900">How would you like to pay?</h2>
-                      <div className="space-y-2">
-                        <PaymentOption
-                          icon={<CreditCard className="h-4 w-4" />}
-                          title="Card"
-                          subtitle="Visa, Mastercard, Apple Pay, Google Pay"
-                          checked={payment === "card"}
-                          onSelect={() => setPayment("card")}
-                        />
-                        <PaymentOption
-                          icon={<Banknote className="h-4 w-4" />}
-                          title="Cash on delivery"
-                          subtitle="Pay when it arrives"
-                          checked={payment === "cod"}
-                          onSelect={() => setPayment("cod")}
-                        />
-                        <PaymentOption
-                          icon={<Truck className="h-4 w-4" />}
-                          title="Bank transfer"
-                          subtitle="Instructions emailed to you"
-                          checked={payment === "transfer"}
-                          onSelect={() => setPayment("transfer")}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {step === "review" && (
-                    <div className="space-y-4">
-                      <h2 className="text-lg font-bold text-ink-900">Quick review</h2>
-                      <ReviewBlock title="Contact" onEdit={() => setStep("contact")}>
-                        {name} · {phone}
-                        {email && <span className="block">{email}</span>}
-                      </ReviewBlock>
-                      <ReviewBlock title="Shipping" onEdit={() => setStep("shipping")}>
-                        {address}, {city} {zip}
-                        {notes && <span className="block italic text-ink-500">"{notes}"</span>}
-                      </ReviewBlock>
-                      <ReviewBlock title="Payment" onEdit={() => setStep("payment")}>
-                        {payment === "card" ? "Card" : payment === "cod" ? "Cash on delivery" : "Bank transfer"}
-                      </ReviewBlock>
-                    </div>
-                  )}
-                </motion.div>
-              </AnimatePresence>
-
-              <div className="mt-6 flex items-center justify-between border-t border-ink-100 pt-5">
-                {stepIdx > 0 ? (
-                  <Button variant="ghost" onClick={back}>← Back</Button>
+                {availableChannels.length === 0 ? (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                    This store hasn't connected a chat channel yet — ask them to add a WhatsApp, Messenger, or Instagram handle.
+                  </div>
                 ) : (
-                  <span />
+                  <div className="space-y-2">
+                    {availableChannels.map((c) => (
+                      <button
+                        key={c.key}
+                        type="button"
+                        onClick={() => send(c.key)}
+                        disabled={submitting !== null}
+                        className={cn(
+                          "group flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left font-bold shadow-pop transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60",
+                          c.className
+                        )}
+                      >
+                        <span className="grid h-10 w-10 place-items-center rounded-xl bg-white/15 text-xl backdrop-blur">
+                          {c.emoji}
+                        </span>
+                        <div className="flex-1">
+                          <p className="text-[15px] leading-tight">
+                            Send via {c.label}
+                          </p>
+                          <p className="text-[11px] font-medium opacity-80">{c.hint}</p>
+                        </div>
+                        <span className="text-sm">
+                          {submitting === c.key
+                            ? "Sending…"
+                            : formatCurrency(total, store.currency)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 )}
-                {step !== "review" ? (
-                  <Button variant="brand" onClick={next}>
-                    Continue
-                  </Button>
-                ) : (
-                  <Button variant="brand" size="lg" loading={submitting} onClick={submit}>
-                    Place order · {formatCurrency(total, store.currency)}
-                  </Button>
-                )}
+
+                <p className="text-center text-[11px] text-ink-500">
+                  Your order is saved in the seller's dashboard either way.
+                </p>
               </div>
             </CardContent>
           </Card>
@@ -366,88 +417,28 @@ export function CheckoutFlow({ store }: { store: DemoStore }) {
   );
 }
 
-function PaymentOption({
-  icon,
-  title,
-  subtitle,
-  checked,
-  onSelect,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  subtitle: string;
-  checked: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      onClick={onSelect}
-      className={cn(
-        "flex w-full items-center gap-3 rounded-2xl border-2 p-3 text-left transition",
-        checked ? "border-ink-900 bg-ink-50/50" : "border-ink-200 hover:border-ink-300"
-      )}
-    >
-      <span className={cn(
-        "grid h-10 w-10 place-items-center rounded-xl",
-        checked ? "bg-ink-900 text-white" : "bg-ink-100 text-ink-700"
-      )}>
-        {icon}
-      </span>
-      <div className="flex-1">
-        <p className="text-sm font-bold text-ink-900">{title}</p>
-        <p className="text-xs text-ink-500">{subtitle}</p>
-      </div>
-      <span className={cn(
-        "grid h-5 w-5 place-items-center rounded-full border-2",
-        checked ? "border-ink-900 bg-ink-900 text-white" : "border-ink-300"
-      )}>
-        {checked && <Check className="h-3 w-3" strokeWidth={3} />}
-      </span>
-    </button>
-  );
-}
-
-function ReviewBlock({
-  title,
-  onEdit,
-  children,
-}: {
-  title: string;
-  onEdit: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-start justify-between rounded-2xl border border-ink-100 p-3">
-      <div>
-        <p className="text-xs font-bold uppercase tracking-wider text-ink-500">{title}</p>
-        <div className="mt-1 text-sm text-ink-900">{children}</div>
-      </div>
-      <button onClick={onEdit} className="text-xs font-bold text-brand-600 hover:text-brand-700">
-        Edit
-      </button>
-    </div>
-  );
-}
+const channelMeta: Record<ChannelKey, { label: string; emoji: string; brand: string }> = {
+  whatsapp: { label: "WhatsApp", emoji: "💬", brand: "from-mint-400 to-mint-600" },
+  messenger: { label: "Messenger", emoji: "📨", brand: "from-sky-400 to-sky-600" },
+  instagram: { label: "Instagram", emoji: "📷", brand: "from-purple-500 via-pink-500 to-orange-400" },
+};
 
 function OrderSuccess({
   store,
   orderNumber,
+  channelKey,
+  url,
   total,
-  customerName,
   customerPhone,
 }: {
   store: DemoStore;
   orderNumber: string;
+  channelKey: ChannelKey;
+  url: string | null;
   total: number;
-  customerName: string;
   customerPhone: string;
 }) {
-  const waLink = store.whatsappNumber
-    ? `https://wa.me/${store.whatsappNumber.replace(/\D/g, "")}?text=${encodeURIComponent(
-        `Hi! I just placed order ${orderNumber} for ${formatCurrency(total)}. Looking forward to it!`
-      )}`
-    : null;
-  const tgLink = store.telegramHandle ? `https://t.me/${store.telegramHandle}` : null;
+  const meta = channelMeta[channelKey];
 
   return (
     <div className="container-page mt-16 max-w-lg">
@@ -457,19 +448,23 @@ function OrderSuccess({
         transition={{ type: "spring", damping: 18, stiffness: 220 }}
         className="overflow-hidden rounded-4xl border border-ink-100 bg-white shadow-card"
       >
-        <div className="relative bg-gradient-to-br from-mint-400 via-mint-500 to-mint-600 p-8 text-center text-white">
+        <div className={`relative bg-gradient-to-br ${meta.brand} p-8 text-center text-white`}>
           <div className="absolute inset-0 bg-noise opacity-[0.06]" />
           <motion.div
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
             transition={{ type: "spring", delay: 0.2, damping: 14 }}
-            className="relative mx-auto grid h-16 w-16 place-items-center rounded-full bg-white/20 backdrop-blur"
+            className="relative mx-auto grid h-16 w-16 place-items-center rounded-full bg-white/20 backdrop-blur text-2xl"
           >
-            <Check className="h-8 w-8" strokeWidth={3} />
+            {meta.emoji}
           </motion.div>
-          <h1 className="relative mt-4 font-display text-3xl font-black">Order placed! 🎉</h1>
+          <h1 className="relative mt-4 font-display text-3xl font-black">
+            Sent to {meta.label} 🎉
+          </h1>
           <p className="relative mt-1 text-sm text-white/85">
-            We've sent the details to {customerPhone}.
+            {channelKey === "instagram"
+              ? "We copied the order — paste it in the seller's DM."
+              : "We opened the chat with your order pre-typed. Hit send to confirm."}
           </p>
         </div>
         <div className="p-6">
@@ -482,34 +477,25 @@ function OrderSuccess({
               <span className="text-ink-600">Total</span>
               <span className="font-bold text-ink-900">{formatCurrency(total, store.currency)}</span>
             </div>
+            {customerPhone && (
+              <div className="mt-1 flex justify-between">
+                <span className="text-ink-600">Contact</span>
+                <span className="font-bold text-ink-900">{customerPhone}</span>
+              </div>
+            )}
           </div>
 
-          {(waLink || tgLink) && (
-            <>
-              <p className="mt-5 text-center text-sm font-bold text-ink-900">
-                Reach the seller directly
-              </p>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                {waLink && (
-                  <a href={waLink} target="_blank" rel="noopener noreferrer">
-                    <Button variant="mint" size="md" className="w-full" leftIcon={<MessageCircle className="h-4 w-4" />}>
-                      WhatsApp
-                    </Button>
-                  </a>
-                )}
-                {tgLink && (
-                  <a href={tgLink} target="_blank" rel="noopener noreferrer">
-                    <Button variant="primary" size="md" className="w-full bg-sky-500 hover:bg-sky-600" leftIcon={<Send className="h-4 w-4" />}>
-                      Telegram
-                    </Button>
-                  </a>
-                )}
-              </div>
-            </>
+          {url && (
+            <a href={url} target="_blank" rel="noopener noreferrer" className="mt-4 block">
+              <Button variant="brand" size="lg" className="w-full" leftIcon={<MessageCircle className="h-4 w-4" />}>
+                Open {meta.label} again
+              </Button>
+            </a>
           )}
 
-          <Link href={`/${store.slug}`} className="mt-4 block">
+          <Link href={`/${store.slug}`} className="mt-2 block">
             <Button variant="outline" size="md" className="w-full">
+              <Check className="h-4 w-4 mr-2" />
               Keep shopping
             </Button>
           </Link>

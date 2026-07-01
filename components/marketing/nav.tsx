@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Menu, X } from "lucide-react";
+import { Menu, X, Languages } from "lucide-react";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 
 const links = [
   { href: "#features", label: "Features" },
@@ -55,6 +56,7 @@ export function MarketingNav() {
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
+          <LanguageToggle />
           <Link href="/login">
             <Button variant="ghost" size="sm">Log in</Button>
           </Link>
@@ -109,5 +111,20 @@ function Logo() {
     <div className="grid h-8 w-8 place-items-center rounded-xl bg-brand-500 shadow-pop">
       <span className="text-base font-black text-white">o</span>
     </div>
+  );
+}
+
+/** Compact EN ⇄ AR switch. Persists + flips <html> dir automatically. */
+function LanguageToggle() {
+  const { locale, setLocale } = useI18n();
+  return (
+    <button
+      onClick={() => setLocale(locale === "en" ? "ar" : "en")}
+      aria-label="Toggle language"
+      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-2.5 text-xs font-bold text-ink-700 transition hover:border-ink-300 hover:text-ink-900"
+    >
+      <Languages className="h-3.5 w-3.5" />
+      {locale === "en" ? "EN" : "ع"}
+    </button>
   );
 }

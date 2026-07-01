@@ -1,14 +1,26 @@
 "use client";
 
 import type { DemoStore, DemoProduct, DemoCategory } from "@/lib/demo/data";
+import type { PlanId } from "@/lib/plans";
 
 /**
  * Lightweight client-side store registry backed by localStorage.
- * Lets the super-admin / trial flow "create" a real store and then view it,
- * without any backend — perfect for verifying the end-to-end process.
+ * Until Supabase is wired, this is the seller's "account" — name, email,
+ * plan, referral code, and their store.
  */
 
+export interface MyAccount {
+  name: string;
+  phone: string;
+  email?: string;
+  plan: PlanId;
+  referralCode: string;       // unique link suffix this seller hands out
+  referredBy?: string;        // who invited them, if any
+  createdAt: string;
+}
+
 export interface MyStore {
+  account?: MyAccount;        // optional for back-compat with older saves
   store: DemoStore;
   categories: DemoCategory[];
   products: DemoProduct[];
@@ -50,4 +62,21 @@ export function slugify(input: string) {
     .replace(/\s+/g, "-")
     .replace(/-+/g, "-")
     .slice(0, 40);
+}
+
+/** Random short referral code (8 chars, URL-safe). */
+export function newReferralCode(): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789"; // no look-alikes
+  let out = "";
+  for (let i = 0; i < 8; i++) {
+    out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return out;
+}
+
+/** Update just the plan on the existing saved store. */
+export function setMyPlan(plan: PlanId) {
+  const cur = getMyStore();
+  if (!cur || !cur.account) return;
+  saveMyStore({ ...cur, account: { ...cur.account, plan } });
 }

@@ -1,44 +1,41 @@
-"use client";
-
-import * as React from "react";
-import { Search, Mail, Users } from "lucide-react";
+import { redirect } from "next/navigation";
+import { Mail, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { demoOrders } from "@/lib/demo/data";
+import { getMyStoreServer, getMyOrders } from "@/lib/seller-data";
 import { formatCurrency, formatRelativeTime } from "@/lib/utils";
 
-export default function CustomersPage() {
-  const [query, setQuery] = React.useState("");
+export const dynamic = "force-dynamic";
 
-  // Group orders by customer
-  const customers = React.useMemo(() => {
-    const map = new Map<string, { name: string; phone: string; orders: number; total: number; lastAt: string }>();
-    for (const o of demoOrders) {
-      const existing = map.get(o.customerPhone);
-      if (existing) {
-        existing.orders += 1;
-        existing.total += o.total;
-        if (o.createdAt > existing.lastAt) existing.lastAt = o.createdAt;
-      } else {
-        map.set(o.customerPhone, {
-          name: o.customerName,
-          phone: o.customerPhone,
-          orders: 1,
-          total: o.total,
-          lastAt: o.createdAt,
-        });
-      }
+export default async function CustomersPage() {
+  const store = await getMyStoreServer();
+  if (!store) redirect("/onboarding");
+  const orders = await getMyOrders(store.id);
+
+  const map = new Map<string, { name: string; phone: string; orders: number; total: number; lastAt: string; currency: string }>();
+  for (const o of orders) {
+    if (o.status === "cancelled") continue;
+    const key = o.customerPhone || o.customerName.toLowerCase();
+    const existing = map.get(key);
+    if (existing) {
+      existing.orders += 1;
+      existing.total += o.total;
+      if (o.createdAt > existing.lastAt) existing.lastAt = o.createdAt;
+    } else {
+      map.set(key, {
+        name: o.customerName,
+        phone: o.customerPhone,
+        orders: 1,
+        total: o.total,
+        lastAt: o.createdAt,
+        currency: o.currency,
+      });
     }
-    return Array.from(map.values()).sort((a, b) => b.total - a.total);
-  }, []);
-
-  const filtered = customers.filter(
-    (c) => !query || c.name.toLowerCase().includes(query.toLowerCase()) || c.phone.includes(query)
-  );
+  }
+  const customers = Array.from(map.values()).sort((a, b) => b.total - a.total);
 
   return (
     <div className="space-y-6">
@@ -47,22 +44,11 @@ export default function CustomersPage() {
           Customers
         </h1>
         <p className="mt-1 text-sm text-ink-500">
-          {customers.length} unique buyers
+          {customers.length} unique buyer{customers.length === 1 ? "" : "s"}
         </p>
       </div>
 
-      <Card>
-        <CardContent className="p-4">
-          <Input
-            leftAdornment={<Search className="h-4 w-4" />}
-            placeholder="Search customers..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </CardContent>
-      </Card>
-
-      {filtered.length === 0 ? (
+      {customers.length === 0 ? (
         <EmptyState
           icon={<Users className="h-7 w-7" />}
           title="No customers yet"
@@ -72,8 +58,8 @@ export default function CustomersPage() {
         <Card>
           <CardContent className="p-0">
             <div className="divide-y divide-ink-100">
-              {filtered.map((c) => (
-                <div key={c.phone} className="flex items-center gap-3 px-5 py-3.5">
+              {customers.map((c) => (
+                <div key={c.phone || c.name} className="flex items-center gap-3 px-5 py-3.5">
                   <Avatar name={c.name} size="md" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
@@ -81,11 +67,11 @@ export default function CustomersPage() {
                       {c.orders >= 2 && <Badge variant="butter">VIP</Badge>}
                     </div>
                     <p className="text-xs text-ink-500">
-                      {c.phone} · Last ordered {formatRelativeTime(c.lastAt)}
+                      {c.phone || "no phone"} · Last ordered {formatRelativeTime(c.lastAt)}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm font-bold text-ink-900">{formatCurrency(c.total)}</p>
+                    <p className="text-sm font-bold text-ink-900">{formatCurrency(c.total, c.currency)}</p>
                     <p className="text-xs text-ink-500">{c.orders} order{c.orders === 1 ? "" : "s"}</p>
                   </div>
                   <Button variant="ghost" size="icon">

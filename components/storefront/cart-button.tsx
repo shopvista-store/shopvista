@@ -1,19 +1,27 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { ShoppingBag } from "lucide-react";
-import { useCart } from "@/lib/cart-store";
+import { useCart, useCartHydrated } from "@/lib/cart-store";
 import { formatCurrency } from "@/lib/utils";
 import type { DemoStore } from "@/lib/demo/data";
 
 export function CartButton({ store }: { store: DemoStore }) {
-  const count = useCart((s) => s.countByStore(store.slug));
-  const total = useCart((s) => s.totalByStore(store.slug));
+  const hydrated = useCartHydrated();
+  const allItems = useCart((s) => s.items);
+  const { count, total } = React.useMemo(() => {
+    const mine = allItems.filter((i) => i.storeSlug === store.slug);
+    return {
+      count: mine.reduce((s, i) => s + i.quantity, 0),
+      total: mine.reduce((s, i) => s + i.price * i.quantity, 0),
+    };
+  }, [allItems, store.slug]);
 
   return (
     <AnimatePresence>
-      {count > 0 && (
+      {hydrated && count > 0 && (
         <motion.div
           initial={{ y: 80, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}

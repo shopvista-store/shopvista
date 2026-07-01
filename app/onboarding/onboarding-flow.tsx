@@ -9,7 +9,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { saveMyStore, slugify, type MyStore } from "@/lib/my-store";
+import { slugify } from "@/lib/my-store";
+import { createStoreForCurrentUser } from "@/app/onboarding/actions";
 
 const GRADIENTS = [
   { id: "green", cls: "from-brand-300 to-brand-600", color: "#12b76a" },
@@ -36,6 +37,7 @@ export function OnboardingFlow() {
   const [name, setName] = React.useState("");
   const [category, setCategory] = React.useState(CATEGORIES[0]);
   const [bio, setBio] = React.useState("");
+  const [whatsapp, setWhatsapp] = React.useState("");
   const [grad, setGrad] = React.useState(GRADIENTS[0]);
   const [emoji, setEmoji] = React.useState(STORE_EMOJIS[0]);
   const [pName, setPName] = React.useState("");
@@ -44,11 +46,20 @@ export function OnboardingFlow() {
 
   const slug = slugify(name) || "my-store";
   const hasProduct = pName.trim().length > 0 && pPrice.trim().length > 0;
+  // Minimum 7 digits — covers every real country code + number length.
+  const waDigits = whatsapp.replace(/\D/g, "");
+  const waValid = waDigits.length >= 7;
 
   function next() {
-    if (step === 0 && !name.trim()) {
-      toast.error("Give your store a name");
-      return;
+    if (step === 0) {
+      if (!name.trim()) {
+        toast.error("Give your store a name");
+        return;
+      }
+      if (!waValid) {
+        toast.error("Add a valid WhatsApp number — buyers send orders here");
+        return;
+      }
     }
     if (step === 2 && !hasProduct) {
       toast.error("Add a product, or tap Skip for now");
@@ -68,50 +79,29 @@ export function OnboardingFlow() {
 
   async function createStore() {
     setCreating(true);
-    await new Promise((r) => setTimeout(r, 900));
-
-    const now = new Date().toISOString();
-    const data: MyStore = {
-      createdAt: now,
-      store: {
-        id: "my_store",
-        slug,
-        name: name.trim(),
-        description: bio.trim() || `${category} · made with ohp`,
-        emoji,
-        themeColor: grad.color,
-        coverGradient: grad.cls,
-        currency: "USD",
-        whatsappNumber: "",
-        published: true,
-      },
-      categories: [
-        { id: "c_featured", storeId: "my_store", name: "Featured", slug: "featured" },
-      ],
-      // Product is optional — the seller can skip and add products later.
-      products: hasProduct
-        ? [
-            {
-              id: "p_first",
-              storeId: "my_store",
-              categoryId: "c_featured",
-              name: pName.trim(),
-              description: "Your very first product 🎉",
-              price: parseFloat(pPrice) || 0,
-              emoji: pEmoji,
-              gradient: grad.cls,
-              stock: 10,
-              active: true,
-              createdAt: now,
-            },
-          ]
-        : [],
-    };
-    saveMyStore(data);
-    try {
-      sessionStorage.setItem("ohp.superAdmin", "true");
-    } catch {}
+    const res = await createStoreForCurrentUser({
+      name: name.trim(),
+      slug,
+      description: bio.trim() || `${category} · made with ohp`,
+      emoji,
+      themeColor: grad.color,
+      coverGradient: grad.cls,
+      currency: "USD",
+      whatsapp: waDigits,
+      firstProduct: hasProduct
+        ? {
+            name: pName.trim(),
+            price: parseFloat(pPrice) || 0,
+            emoji: pEmoji,
+            gradient: grad.cls,
+          }
+        : undefined,
+    });
     setCreating(false);
+    if ("error" in res && res.error) {
+      toast.error(res.error);
+      return;
+    }
     setDone(true);
   }
 
@@ -236,6 +226,21 @@ export function OnboardingFlow() {
                       </div>
                     </div>
                     <div>
+                      <Label>
+                        WhatsApp number <span className="text-brand-600">*</span>
+                      </Label>
+                      <Input
+                        type="tel"
+                        inputMode="tel"
+                        placeholder="+1 555 123 4567"
+                        value={whatsapp}
+                        onChange={(e) => setWhatsapp(e.target.value)}
+                      />
+                      <p className="mt-1.5 text-xs text-ink-500">
+                        Orders are sent to this number on WhatsApp. Include the country code.
+                      </p>
+                    </div>
+                    <div>
                       <Label>Short bio (optional)</Label>
                       <Textarea
                         rows={2}
@@ -349,6 +354,7 @@ export function OnboardingFlow() {
                     <div className="space-y-2.5">
                       <ReviewRow k="Store" v={name.trim()} onEdit={() => setStep(0)} />
                       <ReviewRow k="Link" v={`ohp.co/${slug}`} onEdit={() => setStep(0)} mono />
+                      <ReviewRow k="WhatsApp" v={`+${waDigits}`} onEdit={() => setStep(0)} mono />
                       <ReviewRow k="Category" v={category} onEdit={() => setStep(0)} />
                       <ReviewRow
                         k="First product"

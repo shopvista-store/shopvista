@@ -1,16 +1,14 @@
-import { Sidebar } from "@/components/dashboard/sidebar";
-import { Topbar } from "@/components/dashboard/topbar";
-import { MobileNav } from "@/components/dashboard/mobile-nav";
+import { DashboardChrome } from "./chrome";
+import { getMyStoreServer } from "@/lib/seller-data";
 
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+  const store = await getMyStoreServer();
   return (
-    <div className="min-h-screen bg-ink-50/40">
-      <Sidebar />
-      <div className="lg:pl-64">
-        <Topbar />
-        <main className="px-4 pb-24 pt-6 sm:px-6 lg:px-10 lg:pb-10">{children}</main>
-      </div>
-      <MobileNav />
-    </div>
+    <DashboardChrome
+      storeName={store?.name ?? null}
+      storeSlug={store?.slug ?? null}
+    >
+      {children}
+    </DashboardChrome>
   );
 }
