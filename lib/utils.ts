@@ -6,12 +6,34 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function formatCurrency(amount: number, currency = "USD") {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
-  }).format(amount);
+  // LBP amounts are typically whole numbers; Intl formats correctly if we
+  // pass the ISO code.
+  const cur = (currency || "USD").toUpperCase();
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: cur,
+      minimumFractionDigits: cur === "LBP" ? 0 : amount % 1 === 0 ? 0 : 2,
+      maximumFractionDigits: cur === "LBP" ? 0 : 2,
+    }).format(amount);
+  } catch {
+    // Unknown ISO code → fall back to plain number + code
+    return `${amount.toLocaleString("en-US")} ${cur}`;
+  }
 }
+
+export const SUPPORTED_CURRENCIES = [
+  { code: "USD", label: "USD — US Dollar" },
+  { code: "EUR", label: "EUR — Euro" },
+  { code: "GBP", label: "GBP — British Pound" },
+  { code: "AED", label: "AED — UAE Dirham" },
+  { code: "LBP", label: "LBP — Lebanese Lira" },
+  { code: "SAR", label: "SAR — Saudi Riyal" },
+  { code: "EGP", label: "EGP — Egyptian Pound" },
+  { code: "JOD", label: "JOD — Jordanian Dinar" },
+  { code: "KWD", label: "KWD — Kuwaiti Dinar" },
+  { code: "QAR", label: "QAR — Qatari Riyal" },
+] as const;
 
 export function formatDate(date: string | Date, opts?: Intl.DateTimeFormatOptions) {
   return new Intl.DateTimeFormat("en-US", {

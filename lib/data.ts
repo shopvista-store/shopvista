@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import type { DemoStore, DemoProduct, DemoCategory } from "@/lib/demo/data";
@@ -6,11 +7,13 @@ import type { DemoStore, DemoProduct, DemoCategory } from "@/lib/demo/data";
 /**
  * Server-side reads for the storefront.
  * Anon RLS lets anyone read published stores + active products.
+ * Every function is wrapped with React `cache()` so multiple calls in the
+ * same request (layout + page + generateMetadata) share one DB round-trip.
  */
 
 const FALLBACK_GRADIENT = "from-brand-300 to-brand-600";
 
-export async function getStoreBySlug(slug: string): Promise<DemoStore | null> {
+export const getStoreBySlug = cache(async (slug: string): Promise<DemoStore | null> => {
   if (!isSupabaseConfigured()) return null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const supabase = (await createClient()) as unknown as { from: (t: string) => any };
@@ -22,9 +25,9 @@ export async function getStoreBySlug(slug: string): Promise<DemoStore | null> {
     .maybeSingle();
   if (error || !data) return null;
   return mapStore(data);
-}
+});
 
-export async function getStoreProducts(storeId: string): Promise<DemoProduct[]> {
+export const getStoreProducts = cache(async (storeId: string): Promise<DemoProduct[]> => {
   if (!isSupabaseConfigured()) return [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const supabase = (await createClient()) as unknown as { from: (t: string) => any };
@@ -36,9 +39,9 @@ export async function getStoreProducts(storeId: string): Promise<DemoProduct[]> 
     .order("position", { ascending: true });
   if (error || !data) return [];
   return data.map(mapProduct);
-}
+});
 
-export async function getStoreCategories(storeId: string): Promise<DemoCategory[]> {
+export const getStoreCategories = cache(async (storeId: string): Promise<DemoCategory[]> => {
   if (!isSupabaseConfigured()) return [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const supabase = (await createClient()) as unknown as { from: (t: string) => any };
@@ -50,7 +53,7 @@ export async function getStoreCategories(storeId: string): Promise<DemoCategory[
   if (error || !data) return [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return data.map((c: any) => ({ id: c.id, storeId: c.store_id, name: c.name, slug: c.slug }));
-}
+});
 
 export interface NewOrderInput {
   storeId: string;

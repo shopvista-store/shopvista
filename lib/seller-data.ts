@@ -1,21 +1,24 @@
 import "server-only";
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { mapStore, mapProduct } from "@/lib/data";
 import type { DemoStore, DemoProduct, DemoCategory, DemoOrder } from "@/lib/demo/data";
 
 /**
  * Server-side reads scoped to the logged-in seller. RLS enforces ownership.
+ * `cache()` dedupes calls within a single server request so navigating between
+ * dashboard pages doesn't refire the same Supabase query multiple times.
  */
 
-export async function getCurrentUserId(): Promise<string | null> {
+export const getCurrentUserId = cache(async (): Promise<string | null> => {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   return user?.id ?? null;
-}
+});
 
-export async function getMyStoreServer(): Promise<DemoStore | null> {
+export const getMyStoreServer = cache(async (): Promise<DemoStore | null> => {
   const supabase = await createClient();
   const {
     data: { user },
@@ -31,7 +34,7 @@ export async function getMyStoreServer(): Promise<DemoStore | null> {
     .maybeSingle();
   if (error || !data) return null;
   return mapStore(data);
-}
+});
 
 export async function getMyProducts(storeId: string): Promise<DemoProduct[]> {
   const supabase = await createClient();

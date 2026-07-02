@@ -1,15 +1,25 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, RotateCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { createClient } from "@/lib/supabase/client";
-import { CountryPicker, defaultCountry, type Country } from "./country-picker";
+import { defaultCountry, type Country } from "./country-types";
 import { OtpInput } from "./otp-input";
+
+// Lazy: the country picker + framer-motion modal ship as their own chunk.
+const CountryPicker = dynamic(() => import("./country-picker").then((m) => m.CountryPicker), {
+  ssr: false,
+  loading: () => (
+    <button className="grid h-full min-w-[70px] place-items-center bg-ink-50 text-xs font-bold text-ink-700">
+      {defaultCountry.flag} {defaultCountry.dial}
+    </button>
+  ),
+});
 
 type Step = "phone" | "otp";
 
@@ -49,7 +59,8 @@ export function LoginForm() {
       });
       if (error) throw error;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't start Google sign-in");
+      const e = friendlyAuthError(err instanceof Error ? err.message : String(err));
+      toast.error(e.title, e.description ? { description: e.description } : undefined);
       setGoogleLoading(false);
     }
   }
@@ -62,6 +73,32 @@ export function LoginForm() {
 
   const fullPhone = `${country.dial}${phone.replace(/\D/g, "")}`;
 
+  function friendlyAuthError(msg: string): { title: string; description?: string } {
+    const m = msg.toLowerCase();
+    if (m.includes("already registered") || m.includes("already been registered") || m.includes("user already") || m.includes("already exists")) {
+      return {
+        title: "This number is already in use",
+        description: "Try signing in instead — no need to sign up again.",
+      };
+    }
+    if (m.includes("invalid phone") || m.includes("phone_number_invalid")) {
+      return { title: "That phone number looks wrong", description: "Include the country code (e.g. +961 …)" };
+    }
+    if (m.includes("rate limit") || m.includes("over_email_send_rate_limit") || m.includes("over_sms_send_rate_limit")) {
+      return { title: "Too many attempts — try again in a minute" };
+    }
+    if (m.includes("invalid otp") || m.includes("token has expired") || m.includes("expired")) {
+      return { title: "That code is wrong or expired", description: "Tap Resend to get a new one." };
+    }
+    if (m.includes("email not confirmed")) {
+      return { title: "Check your email to confirm sign-up first" };
+    }
+    if (m.includes("email address is not authorized") || m.includes("signups not allowed")) {
+      return { title: "Sign-ups are currently closed", description: "Ask the store owner for an invite." };
+    }
+    return { title: msg };
+  }
+
   async function sendOtp() {
     if (phone.replace(/\D/g, "").length < 6) {
       toast.error("Please enter a valid phone number");
@@ -69,7 +106,6 @@ export function LoginForm() {
     }
     setLoading(true);
     try {
-      // Demo mode — skip Supabase if env not configured
       if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
         await new Promise((r) => setTimeout(r, 700));
         toast.success(`Code sent to ${fullPhone}`, { description: "Try 123456 in demo mode" });
@@ -84,7 +120,8 @@ export function LoginForm() {
       setStep("otp");
       setResendIn(30);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't send code");
+      const e = friendlyAuthError(err instanceof Error ? err.message : String(err));
+      toast.error(e.title, e.description ? { description: e.description } : undefined);
     } finally {
       setLoading(false);
     }
@@ -111,7 +148,8 @@ export function LoginForm() {
       toast.success("Welcome to ohp!");
       router.push(next);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Invalid code");
+      const e = friendlyAuthError(err instanceof Error ? err.message : String(err));
+      toast.error(e.title, e.description ? { description: e.description } : undefined);
     } finally {
       setLoading(false);
     }

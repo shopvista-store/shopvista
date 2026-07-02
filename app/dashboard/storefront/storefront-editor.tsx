@@ -51,6 +51,8 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Select } from "@/components/ui/select";
 import { saveStorefrontTheme } from "@/app/dashboard/actions";
+import { ImageDrop } from "@/components/ui/image-drop";
+import { LivePreview } from "@/components/storefront/live-preview";
 import {
   defaultTheme,
   PRESET_THEMES,
@@ -125,7 +127,8 @@ export function StorefrontEditor({ initial }: { initial: StorefrontEditorInitial
   }
 
   return (
-    <div className="space-y-6">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="space-y-6">
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="w-full overflow-x-auto no-scrollbar">
           <TabsTrigger value="branding"><Palette className="h-3.5 w-3.5" /> Brand</TabsTrigger>
@@ -167,27 +170,33 @@ export function StorefrontEditor({ initial }: { initial: StorefrontEditorInitial
                 <CardTitle className="flex items-center gap-2"><ImageIcon className="h-4 w-4" /> Logo, cover &amp; brand</CardTitle>
                 <p className="mt-1 text-sm text-ink-500">Public image URLs (Imgur, Cloudinary, any CDN).</p>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div>
-                  <Label>Logo URL</Label>
-                  <Input placeholder="https://i.imgur.com/your-logo.png" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} />
-                  {logoUrl && (
-                    <div className="mt-2 inline-block rounded-2xl border border-ink-100 p-2">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={logoUrl} alt="" className="h-16 w-16 rounded-xl object-cover" />
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <Label>Cover image URL</Label>
-                  <Input placeholder="https://images.unsplash.com/..." value={coverImageUrl} onChange={(e) => setCoverImageUrl(e.target.value)} />
-                  {coverImageUrl && (
-                    <div className="mt-2 overflow-hidden rounded-2xl border border-ink-100">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={coverImageUrl} alt="" className="h-32 w-full object-cover" />
-                    </div>
-                  )}
-                </div>
+              <CardContent className="space-y-5">
+                <ImageDrop
+                  label="Logo"
+                  value={logoUrl}
+                  onChange={setLogoUrl}
+                  aspect="square"
+                  className="max-w-[220px]"
+                />
+                <ImageDrop
+                  label="Cover image"
+                  value={coverImageUrl}
+                  onChange={setCoverImageUrl}
+                  aspect="wide"
+                />
+                <ImageDrop
+                  label="Favicon"
+                  value={theme.seo.faviconUrl ?? ""}
+                  onChange={(v) => patch("seo", { ...theme.seo, faviconUrl: v })}
+                  aspect="square"
+                  className="max-w-[120px]"
+                />
+                <ImageDrop
+                  label="Social share image (Open Graph — 1200×630)"
+                  value={theme.seo.ogImageUrl ?? ""}
+                  onChange={(v) => patch("seo", { ...theme.seo, ogImageUrl: v })}
+                  aspect="video"
+                />
                 <div>
                   <Label>Cover video URL (MP4 / WebM)</Label>
                   <Input
@@ -195,24 +204,7 @@ export function StorefrontEditor({ initial }: { initial: StorefrontEditorInitial
                     value={theme.coverVideoUrl ?? ""}
                     onChange={(e) => patch("coverVideoUrl", e.target.value)}
                   />
-                  <p className="mt-1 text-xs text-ink-500">Plays muted on loop. Takes priority over cover image.</p>
-                </div>
-                <div>
-                  <Label>Favicon URL</Label>
-                  <Input
-                    placeholder="https://example.com/favicon.ico"
-                    value={theme.seo.faviconUrl ?? ""}
-                    onChange={(e) => patch("seo", { ...theme.seo, faviconUrl: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <Label>Social share image (Open Graph)</Label>
-                  <Input
-                    placeholder="https://example.com/og.png"
-                    value={theme.seo.ogImageUrl ?? ""}
-                    onChange={(e) => patch("seo", { ...theme.seo, ogImageUrl: e.target.value })}
-                  />
-                  <p className="mt-1 text-xs text-ink-500">1200×630 is ideal. Shows in WhatsApp/Slack/Twitter previews.</p>
+                  <p className="mt-1 text-xs text-ink-500">Plays muted on loop. Takes priority over cover image. Paste a public URL for now — file upload for video coming.</p>
                 </div>
               </CardContent>
             </Card>
@@ -1218,6 +1210,23 @@ export function StorefrontEditor({ initial }: { initial: StorefrontEditorInitial
           </Button>
         </div>
       </div>
+      </div>
+
+      {/* Live preview side panel */}
+      <aside className="hidden xl:block">
+        <div className="sticky top-6">
+          <LivePreview
+            slug={initial.slug}
+            storeName={initial.name}
+            emoji={initial.emoji}
+            logoUrl={logoUrl}
+            coverImageUrl={coverImageUrl}
+            themeGradient={themeGradient}
+            themeColor={themeColor}
+            theme={theme}
+          />
+        </div>
+      </aside>
     </div>
   );
 }

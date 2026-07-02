@@ -18,6 +18,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { saveStoreSettings } from "@/app/dashboard/actions";
+import { SUPPORTED_CURRENCIES } from "@/lib/utils";
 
 export interface SettingsInitial {
   name: string;
@@ -103,10 +104,9 @@ export function SettingsForm({ initial }: { initial: SettingsInitial }) {
               <div>
                 <Label>Currency</Label>
                 <Select value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                  <option value="USD">USD — US Dollar</option>
-                  <option value="EUR">EUR — Euro</option>
-                  <option value="GBP">GBP — British Pound</option>
-                  <option value="AED">AED — UAE Dirham</option>
+                  {SUPPORTED_CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>{c.label}</option>
+                  ))}
                 </Select>
               </div>
             </CardContent>

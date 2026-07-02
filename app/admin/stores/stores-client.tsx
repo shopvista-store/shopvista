@@ -13,7 +13,7 @@ import { Select } from "@/components/ui/select";
 import { Dropdown, DropdownItem, DropdownSeparator } from "@/components/ui/dropdown";
 import { toast } from "sonner";
 import { adminCreateStore, adminDeleteStore } from "./actions";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, SUPPORTED_CURRENCIES } from "@/lib/utils";
 
 interface AdminStoreRow {
   id: string;
@@ -338,10 +338,9 @@ function CreateStoreModal({
           <div>
             <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-ink-500">Currency</p>
             <Select value={currency} onChange={(e) => setCurrency(e.target.value)}>
-              <option value="USD">USD</option>
-              <option value="EUR">EUR</option>
-              <option value="GBP">GBP</option>
-              <option value="AED">AED</option>
+              {SUPPORTED_CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>{c.code}</option>
+              ))}
             </Select>
           </div>
           <Button variant="brand" size="md" className="w-full" loading={saving} onClick={submit}>
